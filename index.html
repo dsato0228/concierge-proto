@@ -200,12 +200,21 @@ function resetIdle() {
 }
 
 // ===== 通信（text/plain の POST＝事前確認の通信を起こさない） =====
-async function call(body) {
+// AI の返事がまれに1分近く止まることがある（2026-12-10 の試験で 63秒が1回）。20秒で打ち切って1回だけ頼み直す
+async function call(body, tries = 2) {
   if (CFG.api === 'mock') return mock(body);
-  const r = await fetch(CFG.api, { method:'POST', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ room:CFG.room, k:CFG.k }, body)), redirect:'follow' });
-  const j = await r.json();
-  if (!j.ok) throw new Error(j.error || 'error');
-  return j;
+  for (let i = 1; ; i++) {
+    const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), body.op === 'cfg' ? 30000 : 20000);
+    try {
+      const r = await fetch(CFG.api, { method:'POST', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ room:CFG.room, k:CFG.k }, body)), redirect:'follow', signal: ctl.signal });
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.error || 'error');
+      return j;
+    } catch (e) {
+      if (i >= tries || !(e.name === 'AbortError' || /gemini 5|Failed to fetch/.test(String(e.message)))) throw e;
+      console.warn('retry', e);
+    } finally { clearTimeout(tm); }
+  }
 }
 async function mock(body) {
   await new Promise(r => setTimeout(r, 600));
