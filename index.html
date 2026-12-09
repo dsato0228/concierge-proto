@@ -8,11 +8,30 @@
   :root { --main:#1f3a5f; --accent:#e07a2e; --bg:#f6f4f0; }
   * { box-sizing:border-box; }
   body { margin:0; font-family:-apple-system,"Hiragino Sans","Noto Sans CJK JP","Noto Sans TC","Noto Sans KR",sans-serif; background:var(--bg); color:#222; height:100vh; display:flex; flex-direction:column; }
-  header { background:var(--main); color:#fff; padding:12px 16px; display:flex; align-items:center; gap:12px; }
+  header { background:var(--main); color:#fff; padding:10px 16px; display:flex; align-items:center; gap:12px; }
   header h1 { font-size:20px; margin:0; flex:1; }
   .langs { display:flex; gap:6px; }
   .langs button { font-size:16px; padding:8px 12px; border-radius:8px; border:2px solid #fff; background:transparent; color:#fff; }
   .langs button.on { background:#fff; color:var(--main); font-weight:bold; }
+
+  /* ===== キャラクターの表示枠 ===== */
+  #stage { display:flex; align-items:center; gap:16px; padding:12px 16px; background:linear-gradient(#e9eef5,#f6f4f0); border-bottom:1px solid #ddd; }
+  #chara { position:relative; width:150px; height:150px; flex:none; }
+  #chara img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; display:none; }
+  #chara.img img.show { display:block; }
+  #chara svg { width:100%; height:100%; }
+  #chara.img svg { display:none; }
+  #chara .eye-closed, #chara .mouth-open { display:none; }
+  #chara.blink .eye-open { display:none; } #chara.blink .eye-closed { display:inline; }
+  #chara.talking .mouth-closed { display:none; } #chara.talking .mouth-open { display:inline; }
+  #chara.thinking svg .pupil { transform:translate(4px,-4px); }
+  #bubble { flex:1; min-height:60px; }
+  #cname { font-size:18px; font-weight:bold; color:var(--main); }
+  #cstate { font-size:16px; color:#555; margin-top:4px; min-height:1.4em; }
+  #cstate .dots span { animation:dot 1.2s infinite; opacity:.2; font-size:24px; }
+  #cstate .dots span:nth-child(2) { animation-delay:.2s; } #cstate .dots span:nth-child(3) { animation-delay:.4s; }
+  @keyframes dot { 50% { opacity:1; } }
+
   #log { flex:1; overflow-y:auto; padding:16px; display:flex; flex-direction:column; gap:10px; }
   .msg { max-width:80%; padding:12px 14px; border-radius:14px; font-size:20px; line-height:1.5; white-space:pre-wrap; }
   .me { align-self:flex-end; background:#dbe7f5; }
@@ -28,6 +47,9 @@
   #send { font-size:20px; padding:0 18px; border:none; border-radius:10px; background:var(--main); color:#fff; }
   #status { font-size:14px; color:#666; margin-top:6px; min-height:1.2em; }
   .note { font-size:12px; color:#888; margin-top:4px; }
+  .opts { display:flex; flex-wrap:wrap; gap:12px; align-items:center; font-size:13px; color:#555; margin-top:6px; }
+  .opts select, .opts input { font-size:13px; }
+  #dbg { display:none; gap:12px; background:#fff7e6; border:1px dashed #e0a040; border-radius:8px; padding:4px 8px; }
 </style>
 </head>
 <body>
@@ -40,39 +62,92 @@
     <button data-l="ja">日本語</button>
   </div>
 </header>
+
+<!-- キャラクターの表示枠。chara/ に3枚の絵を置くと、下の仮の顔（SVG）の代わりに絵が動く（README 参照） -->
+<div id="stage">
+  <div id="chara">
+    <img id="img-open" alt="">
+    <img id="img-closed" alt="">
+    <img id="img-talk" alt="">
+    <svg viewBox="0 0 100 100" aria-hidden="true">
+      <circle cx="50" cy="50" r="46" fill="#ffe0bd" stroke="#1f3a5f" stroke-width="3"/>
+      <path d="M12 38 Q50 0 88 38 Q70 22 50 24 Q30 22 12 38Z" fill="#2b2b2b"/>
+      <g class="eye-open">
+        <ellipse cx="35" cy="48" rx="6" ry="8" fill="#fff" stroke="#333" stroke-width="1.5"/>
+        <ellipse cx="65" cy="48" rx="6" ry="8" fill="#fff" stroke="#333" stroke-width="1.5"/>
+        <circle class="pupil" cx="35" cy="49" r="3.5" fill="#222"/>
+        <circle class="pupil" cx="65" cy="49" r="3.5" fill="#222"/>
+      </g>
+      <g class="eye-closed" stroke="#222" stroke-width="3" stroke-linecap="round" fill="none">
+        <path d="M29 49 Q35 53 41 49"/><path d="M59 49 Q65 53 71 49"/>
+      </g>
+      <path class="mouth-closed" d="M40 70 Q50 76 60 70" stroke="#a33" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <ellipse class="mouth-open" cx="50" cy="72" rx="9" ry="7" fill="#a33"/>
+    </svg>
+  </div>
+  <div id="bubble">
+    <div id="cname">AI</div>
+    <div id="cstate"></div>
+  </div>
+</div>
+
 <div id="log"></div>
 <footer>
   <button id="talk">🎤</button>
-  <form id="f"><input id="q" autocomplete="off"><button id="send">➤</button></form>
+  <form id="f"><input id="q" autocomplete="off" maxlength="200"><button id="send">➤</button></form>
   <div id="status"></div>
+  <div class="opts">
+    <label><span id="voiceLabel">声</span>：
+      <select id="voiceMode">
+        <option value="device">端末の声（速い）</option>
+        <option value="ai">AIの声（文ごとに分けて再生）</option>
+        <option value="ai-full">AIの声（全文を1回で・旧方式）</option>
+      </select>
+    </label>
+    <span id="dbg">
+      <label>試験用の時刻 <input id="nowOverride" type="time"></label>
+      <label><input id="speakText" type="checkbox"> 文字の質問も読み上げる</label>
+    </span>
+  </div>
   <div class="note" id="note"></div>
 </footer>
 <script>
 // ===== 設定 =====
 // ?api=<Apps Script の URL>&room=<部屋ID>&k=<合言葉>&lang=<既定の言語>
+//   &debug=1 … 試験用の時刻の欄と「文字の質問も読み上げる」を出す（空欄なら日本時間の今の時刻）
+//   &voice=device|ai|ai-full … 声の既定
 // ?api=mock でページだけを試す（AI は呼ばない）
 const P = new URLSearchParams(location.search);
 const CFG = { api: P.get('api') || '', room: P.get('room') || '', k: P.get('k') || '' };
+
+// キャラクターの絵（3枚）。ファイルを chara/ に置けば自動で使う。無ければ仮の顔（SVG）
+const CHARA_IMG = { open: 'chara/eyes_open.png', closed: 'chara/eyes_closed.png', talk: 'chara/mouth_open.png' };
+
 const T = {
-  en: { title:'AI Concierge', talk:'🎤 Hold to talk', rec:'● Listening… release to send', ph:'Type your question', think:'Thinking…', voice:'Preparing voice…', note:'Audio is recorded only while you hold the button and is not saved. Questions and answers are kept as text.', mic:'Microphone not available. Please type instead.', err:'Sorry, something went wrong. Please try again or contact staff.', hello:'Hello! Ask me anything about your stay.' },
-  'zh-Hant': { title:'AI 禮賓服務', talk:'🎤 按住說話', rec:'● 聆聽中…放開即送出', ph:'請輸入您的問題', think:'思考中…', voice:'準備語音中…', note:'僅在按住按鈕時錄音，錄音不會保存。問題與回答以文字保存。', mic:'無法使用麥克風，請改用文字輸入。', err:'抱歉，發生錯誤。請再試一次或聯絡工作人員。', hello:'您好！有任何住宿相關問題都可以問我。' },
-  ko: { title:'AI 컨시어지', talk:'🎤 누르고 말하기', rec:'● 듣는 중… 손을 떼면 전송', ph:'질문을 입력하세요', think:'생각 중…', voice:'음성 준비 중…', note:'버튼을 누르는 동안만 녹음되며 녹음은 저장되지 않습니다. 질문과 답변은 텍스트로 보관됩니다.', mic:'마이크를 사용할 수 없습니다. 텍스트로 입력해 주세요.', err:'죄송합니다. 오류가 발생했습니다. 다시 시도하거나 직원에게 문의해 주세요.', hello:'안녕하세요! 숙박에 관해 무엇이든 물어보세요.' },
-  ja: { title:'AIコンシェルジュ', talk:'🎤 押して話す', rec:'● 聞いています…離すと送信', ph:'質問を入力', think:'考えています…', voice:'音声を準備しています…', note:'ボタンを押している間だけ録音し、録音は保存しません。質問と回答は文字で記録します。', mic:'マイクが使えません。文字で入力してください。', err:'エラーが発生しました。もう一度お試しいただくか、スタッフへご連絡ください。', hello:'こんにちは。滞在について何でもお聞きください。' }
+  en: { title:'AI Concierge', talk:'🎤 Hold to talk', rec:'● Listening… release to send', ph:'Type your question', think:'Thinking', speaking:'Speaking…', note:'Audio is recorded only while you hold the button and is not saved. Questions and answers are kept as text.', mic:'Microphone not available. Please type instead.', err:'Sorry, something went wrong. Please try again, or contact the staff via the booking site message.', hello:'Hello! Ask me anything about your stay.', limit:'You have reached the number of questions for this session. For anything else, please contact the staff via the booking site message.', busy:'Too many questions right now. Please wait a few minutes, or contact the staff via the booking site message.', voice:'Voice' },
+  'zh-Hant': { title:'AI 禮賓服務', talk:'🎤 按住說話', rec:'● 聆聽中…放開即送出', ph:'請輸入您的問題', think:'思考中', speaking:'說話中…', note:'僅在按住按鈕時錄音，錄音不會保存。問題與回答以文字保存。', mic:'無法使用麥克風，請改用文字輸入。', err:'抱歉，發生錯誤。請再試一次，或透過訂房網站的訊息聯絡工作人員。', hello:'您好！有任何住宿相關問題都可以問我。', limit:'本次可提問的次數已達上限。其他問題請透過訂房網站的訊息聯絡工作人員。', busy:'目前提問過多，請稍候幾分鐘，或透過訂房網站的訊息聯絡工作人員。', voice:'聲音' },
+  ko: { title:'AI 컨시어지', talk:'🎤 누르고 말하기', rec:'● 듣는 중… 손을 떼면 전송', ph:'질문을 입력하세요', think:'생각 중', speaking:'말하는 중…', note:'버튼을 누르는 동안만 녹음되며 녹음은 저장되지 않습니다. 질문과 답변은 텍스트로 보관됩니다.', mic:'마이크를 사용할 수 없습니다. 텍스트로 입력해 주세요.', err:'죄송합니다. 오류가 발생했습니다. 다시 시도하시거나 예약 사이트 메시지로 직원에게 문의해 주세요.', hello:'안녕하세요! 숙박에 관해 무엇이든 물어보세요.', limit:'이번 이용에서 질문할 수 있는 횟수를 모두 사용했습니다. 그 밖의 문의는 예약 사이트 메시지로 직원에게 연락해 주세요.', busy:'지금은 질문이 너무 많습니다. 몇 분 후 다시 시도하시거나 예약 사이트 메시지로 문의해 주세요.', voice:'음성' },
+  ja: { title:'AIコンシェルジュ', talk:'🎤 押して話す', rec:'● 聞いています…離すと送信', ph:'質問を入力', think:'考えています', speaking:'お話ししています…', note:'ボタンを押している間だけ録音し、録音は保存しません。質問と回答は文字で記録します。', mic:'マイクが使えません。文字で入力してください。', err:'エラーが発生しました。もう一度お試しいただくか、予約サイトのメッセージでスタッフへご連絡ください。', hello:'こんにちは。滞在について何でもお聞きください。', limit:'今回お受けできる質問の数に達しました。ほかのご用件は、予約サイトのメッセージでスタッフへご連絡ください。', busy:'ただいま質問が多いため、数分おいてからお試しいただくか、予約サイトのメッセージでご連絡ください。', voice:'声' }
 };
+const SPEECH_LANG = { en:'en-US', 'zh-Hant':'zh-TW', ko:'ko-KR', ja:'ja-JP' };
 let lang = T[P.get('lang')] ? P.get('lang') : 'ja';
 const $ = id => document.getElementById(id);
 const log = $('log'), talk = $('talk'), status = $('status');
+let CH = { names: { ja:'AI', en:'AI', 'zh-Hant':'AI', ko:'AI' }, greetings: {}, limits: { maxPerSession: 15, idleResetSec: 180, maxAudioSec: 20 } };
+let asked = 0;
+
+if (P.get('debug') === '1') $('dbg').style.display = 'inline-flex';
+if (['device','ai','ai-full'].includes(P.get('voice'))) $('voiceMode').value = P.get('voice');
 
 function applyLang() {
   const t = T[lang];
   document.documentElement.lang = lang;
-  $('title').textContent = t.title; talk.textContent = t.talk; $('q').placeholder = t.ph; $('note').textContent = t.note;
+  $('title').textContent = t.title; talk.textContent = t.talk; $('q').placeholder = t.ph; $('note').textContent = t.note; $('voiceLabel').textContent = t.voice;
+  $('cname').textContent = CH.names[lang] || CH.names.ja;
   document.querySelectorAll('.langs button').forEach(b => b.classList.toggle('on', b.dataset.l === lang));
 }
-document.querySelectorAll('.langs button').forEach(b => b.onclick = () => { lang = b.dataset.l; applyLang(); });
+document.querySelectorAll('.langs button').forEach(b => b.onclick = () => { lang = b.dataset.l; applyLang(); resetIdle(); });
 applyLang();
-add('ai', T[lang].hello);
-if (!CFG.api) { add('ai', 'このページは専用のリンク（部屋ごとの URL）から開いてください。This page must be opened from the room link.'); talk.disabled = true; $('send').disabled = true; }
 
 function add(who, text, meta, cls) {
   const d = document.createElement('div');
@@ -81,6 +156,47 @@ function add(who, text, meta, cls) {
   if (meta) { const m = document.createElement('div'); m.className = 'meta'; m.textContent = meta; d.appendChild(m); }
   log.appendChild(d); log.scrollTop = log.scrollHeight;
   return d;
+}
+function greet() { log.innerHTML = ''; add('ai', (CH.greetings && CH.greetings[lang]) || T[lang].hello); }
+
+// ===== キャラクターの動き（待機＝まばたき／考え中／読み上げ中＝口が動く） =====
+const chara = $('chara');
+let charaState = 'idle';
+function setChara(s) {
+  charaState = s;
+  chara.classList.toggle('thinking', s === 'thinking');
+  if (s !== 'speaking') setMouth(false);
+  $('cstate').innerHTML = s === 'thinking' ? T[lang].think + ' <span class="dots"><span>.</span><span>.</span><span>.</span></span>' : s === 'speaking' ? T[lang].speaking : '';
+  showImg();
+}
+let blinking = false, mouthOpen = false;
+function setMouth(o) { mouthOpen = o; chara.classList.toggle('talking', o); showImg(); }
+function showImg() {
+  if (!chara.classList.contains('img')) return;
+  const which = mouthOpen ? 'talk' : blinking ? 'closed' : 'open';
+  ['open','closed','talk'].forEach(n => $('img-' + n).classList.toggle('show', n === which));
+}
+(function blinkLoop() {
+  setTimeout(() => {
+    if (charaState !== 'speaking') { blinking = true; chara.classList.add('blink'); showImg(); setTimeout(() => { blinking = false; chara.classList.remove('blink'); showImg(); }, 150); }
+    blinkLoop();
+  }, 2500 + Math.random() * 3000);
+})();
+// 絵が3枚とも読めたら絵に切り替える
+(function loadImgs() {
+  let ok = 0;
+  ['open','closed','talk'].forEach(n => { const im = $('img-' + n); im.onload = () => { if (++ok === 3) { chara.classList.add('img'); showImg(); } }; im.src = CHARA_IMG[n]; });
+})();
+// 口パク：AI の声は音量で、端末の声は一定の間隔で開け閉め
+let flapTimer = null;
+function startFlap() { stopFlap(); flapTimer = setInterval(() => setMouth(!mouthOpen), 140); }
+function stopFlap() { if (flapTimer) clearInterval(flapTimer); flapTimer = null; setMouth(false); }
+
+// ===== 無操作で最初の画面へ戻す・質問の数の上限 =====
+let idleTimer = null;
+function resetIdle() {
+  if (idleTimer) clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => { asked = 0; greet(); talk.disabled = false; $('send').disabled = false; }, (CH.limits.idleResetSec || 180) * 1000);
 }
 
 // ===== 通信（text/plain の POST＝事前確認の通信を起こさない） =====
@@ -93,44 +209,95 @@ async function call(body) {
 }
 async function mock(body) {
   await new Promise(r => setTimeout(r, 600));
-  if (body.op === 'ask') return { ok:true, lang, transcript: body.text || '(voice)', answer: '[mock] ' + (body.text || 'voice ' + Math.round((body.audio||'').length*0.75/1024) + 'KB'), handoff:false, ms:600 };
-  // 0.6 秒の 440Hz を返す
+  if (body.op === 'cfg') return { ok:true, names:{ ja:'AI大悟', en:'AI Daigo', 'zh-Hant':'AI大悟', ko:'AI 다이고' }, greetings:{}, limits:CH.limits };
+  if (body.op === 'ask') return { ok:true, lang, transcript: body.text || '(voice)', answer: '[mock] ' + (body.text || 'voice') + '。二つ目の文です。', handoff:false, ms:600 };
   const rate = 24000, n = rate * 0.6, b = new Int16Array(n);
   for (let i = 0; i < n; i++) b[i] = Math.sin(2*Math.PI*440*i/rate) * 8000;
   return { ok:true, pcm: b64(new Uint8Array(b.buffer)), rate, ms:600 };
 }
 
-// ===== 質問 → 文字の回答 → （声で聞いたときは）読み上げ =====
+// ===== 起動：キャラクターの名前とあいさつを Apps Script から取る =====
+(async () => {
+  if (!CFG.api) { greet(); add('ai', 'このページは専用のリンク（部屋ごとの URL）から開いてください。This page must be opened from the room link.'); talk.disabled = true; $('send').disabled = true; return; }
+  try { const c = await call({ op:'cfg', lang }); CH = Object.assign(CH, c); } catch (e) { console.error(e); }
+  applyLang(); greet(); resetIdle();
+})();
+
+// ===== 質問 → 文字の回答 → 読み上げ =====
 let busy = false;
+const TIMES = []; // 計測の記録（window.TIMES で読める）
+window.TIMES = TIMES;
 async function ask(payload, speak) {
-  if (busy) return; busy = true; talk.disabled = true;
+  if (busy) return;
+  if (asked >= (CH.limits.maxPerSession || 15)) { add('ai', T[lang].limit); talk.disabled = true; $('send').disabled = true; resetIdle(); return; }
+  asked++; busy = true; talk.disabled = true; resetIdle();
   const t0 = performance.now();
-  status.textContent = T[lang].think;
+  setChara('thinking'); status.textContent = '';
+  const rec = { q: payload.text || '(voice)', mode: $('voiceMode').value };
   try {
-    const a = await call(Object.assign({ op:'ask', lang }, payload));
+    const now = $('nowOverride').value;
+    const a = await call(Object.assign({ op:'ask', lang }, payload, now ? { now } : {}));
     const t1 = performance.now();
     if (payload.audio) add('me', a.transcript || '🎤');
-    add('ai', a.answer, `${((t1-t0)/1000).toFixed(1)}s`, a.handoff ? 'handoff' : '');
+    const bubble = add('ai', a.answer, `text ${((t1-t0)/1000).toFixed(1)}s` + (a.now ? ` ・ ${a.now}` : ''), a.handoff ? 'handoff' : '');
+    Object.assign(rec, { answer: a.answer, handoff: a.handoff, offtopic: a.offtopic, now: a.now, textSec: +((t1-t0)/1000).toFixed(2) });
     if (speak) {
-      status.textContent = T[lang].voice;
-      const v = await call({ op:'tts', lang: a.lang || lang, text: a.answer });
-      await playPcm(v.pcm, v.rate);
+      const sp = await speakAnswer(a.answer, a.lang || lang, rec.mode);
       const t2 = performance.now();
-      log.lastChild.querySelector('.meta').textContent = `text ${((t1-t0)/1000).toFixed(1)}s / voice ${((t2-t0)/1000).toFixed(1)}s`;
+      rec.voiceStartSec = +((sp.start - t0)/1000).toFixed(2); rec.voiceEndSec = +((t2 - t0)/1000).toFixed(2);
+      bubble.querySelector('.meta').textContent = `text ${rec.textSec.toFixed(1)}s / 話し始め ${rec.voiceStartSec.toFixed(1)}s / 終わり ${rec.voiceEndSec.toFixed(1)}s (${rec.mode})` + (a.now ? ` ・ ${a.now}` : '');
     }
-    status.textContent = '';
   } catch (e) {
-    console.error(e); add('ai', T[lang].err, String(e.message || e)); status.textContent = '';
-  } finally { busy = false; talk.disabled = false; }
+    console.error(e); rec.error = String(e.message || e);
+    add('ai', /rate_limited/.test(rec.error) ? T[lang].busy : T[lang].err, rec.error);
+  } finally {
+    TIMES.push(rec); setChara('idle'); busy = false; talk.disabled = false; resetIdle();
+  }
 }
-$('f').onsubmit = ev => { ev.preventDefault(); const q = $('q').value.trim(); if (!q) return; $('q').value = ''; add('me', q); unlockAudio(); ask({ text:q }, false); };
+$('f').onsubmit = ev => { ev.preventDefault(); const q = $('q').value.trim(); if (!q) return; $('q').value = ''; add('me', q); unlockAudio(); ask({ text:q }, $('speakText').checked); };
+
+// ===== 読み上げ（3通り） =====
+// device … 端末の読み上げ（speechSynthesis）。通信が無いのですぐ話し始める
+// ai     … 回答を文ごとに分け、全部の文の音声を同時に頼み、最初の文が届いた時点で話し始める
+// ai-full… 回答全体を1回で頼む（旧方式・比較用）
+function splitSentences(s) {
+  const parts = s.match(/[^。．！？!?\.]+[。．！？!?\.]?\s*/g) || [s];
+  const out = []; // 短すぎる文は前とつなぐ
+  for (const p of parts.map(x => x.trim()).filter(Boolean)) { if (out.length && out[out.length-1].length < 8) out[out.length-1] += ' ' + p; else out.push(p); }
+  return out;
+}
+async function speakAnswer(text, l, mode) {
+  if (mode === 'device' && window.speechSynthesis) return speakDevice(text, l);
+  const parts = mode === 'ai' ? splitSentences(text) : [text];
+  const reqs = parts.map(p => call({ op:'tts', lang:l, text:p })); // 同時に頼む
+  let start = null;
+  for (const r of reqs) {
+    const v = await r;
+    if (start === null) { start = performance.now(); setChara('speaking'); }
+    await playPcm(v.pcm, v.rate);
+  }
+  return { start };
+}
+function speakDevice(text, l) {
+  return new Promise(res => {
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = SPEECH_LANG[l] || SPEECH_LANG[lang];
+    const vs = speechSynthesis.getVoices().filter(v => v.lang && v.lang.replace('_','-').startsWith(u.lang.slice(0,2)));
+    const exact = vs.find(v => v.lang.replace('_','-') === u.lang); if (exact || vs[0]) u.voice = exact || vs[0];
+    let start = null;
+    u.onstart = () => { start = performance.now(); setChara('speaking'); startFlap(); };
+    const done = () => { stopFlap(); res({ start: start || performance.now() }); };
+    u.onend = done; u.onerror = done;
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
+  });
+}
 
 // ===== 録音（押している間だけ・16kHz モノラル WAV に変換） =====
 let ac, stream, src, proc, chunks = [], recRate = 48000, recording = false;
 function unlockAudio() { if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); }
 async function startRec(ev) {
   ev.preventDefault(); if (busy || recording) return;
-  unlockAudio();
+  unlockAudio(); if (window.speechSynthesis) speechSynthesis.cancel();
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation:true, noiseSuppression:true, channelCount:1 } });
   } catch (e) { status.textContent = T[lang].mic; return; }
@@ -145,8 +312,9 @@ function stopRec(ev) {
   if (ev) ev.preventDefault(); if (!recording) return;
   recording = false; talk.classList.remove('rec'); talk.textContent = T[lang].talk;
   proc.disconnect(); src.disconnect(); stream.getTracks().forEach(t => t.stop());
-  const len = chunks.reduce((s, c) => s + c.length, 0);
+  let len = chunks.reduce((s, c) => s + c.length, 0);
   if (len < recRate * 0.4) return; // 0.4 秒未満は送らない
+  const maxLen = recRate * (CH.limits.maxAudioSec || 20); if (len > maxLen) len = maxLen; // 長すぎる録音は切る
   const wav = toWav16k(chunks, len, recRate); chunks = [];
   ask({ audio: b64(wav) }, true);
 }
@@ -157,7 +325,7 @@ talk.addEventListener('pointercancel', stopRec);
 talk.addEventListener('contextmenu', e => e.preventDefault());
 
 function toWav16k(chunks, len, rate) {
-  const all = new Float32Array(len); let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; }
+  const all = new Float32Array(len); let o = 0; for (const c of chunks) { if (o >= len) break; const take = c.subarray(0, Math.min(c.length, len - o)); all.set(take, o); o += take.length; }
   const out = 16000, ratio = rate / out, n = Math.floor(len / ratio);
   const buf = new ArrayBuffer(44 + n*2), v = new DataView(buf);
   const w = (p, s) => { for (let i = 0; i < s.length; i++) v.setUint8(p+i, s.charCodeAt(i)); };
@@ -170,20 +338,23 @@ function toWav16k(chunks, len, rate) {
   return new Uint8Array(buf);
 }
 
-// ===== 再生（WAV ヘッダ付きでも生の PCM でも再生） =====
+// ===== 再生（WAV ヘッダ付きでも生の PCM でも再生）。音量で口を動かす =====
 async function playPcm(b64s, rate) {
   unlockAudio();
   let bytes = Uint8Array.from(atob(b64s), c => c.charCodeAt(0));
   if (bytes.length > 44 && String.fromCharCode(...bytes.slice(0,4)) === 'RIFF') {
     const dv = new DataView(bytes.buffer); rate = dv.getUint32(24, true) || rate;
-    // data チャンクを探す
     let p = 12; while (p + 8 < bytes.length) { const id = String.fromCharCode(...bytes.slice(p,p+4)), sz = dv.getUint32(p+4, true); if (id === 'data') { bytes = bytes.slice(p+8, p+8+sz); break; } p += 8 + sz; }
   }
   const s = new Int16Array(bytes.buffer, bytes.byteOffset, Math.floor(bytes.byteLength/2));
   const ab = ac.createBuffer(1, s.length, rate || 24000), ch = ab.getChannelData(0);
   for (let i = 0; i < s.length; i++) ch[i] = s[i] / 32768;
-  const node = ac.createBufferSource(); node.buffer = ab; node.connect(ac.destination);
+  const node = ac.createBufferSource(); node.buffer = ab;
+  const an = ac.createAnalyser(); an.fftSize = 512; node.connect(an); an.connect(ac.destination);
+  const buf = new Float32Array(an.fftSize);
+  const tick = setInterval(() => { an.getFloatTimeDomainData(buf); let e = 0; for (const x of buf) e += x*x; setMouth(Math.sqrt(e / buf.length) > 0.03); }, 80);
   await new Promise(r => { node.onended = r; node.start(); });
+  clearInterval(tick); setMouth(false);
 }
 function b64(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i+0x8000)); return btoa(s); }
 </script>
