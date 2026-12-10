@@ -25,6 +25,11 @@
   #chara.blink .eye-open { display:none; } #chara.blink .eye-closed { display:inline; }
   #chara.talking .mouth-closed { display:none; } #chara.talking .mouth-open { display:inline; }
   #chara.thinking svg .pupil { transform:translate(4px,-4px); }
+  body.avatar #chara { width:300px; height:300px; border-radius:24px; overflow:hidden; background:#87b3c9; }
+  body.avatar #chara img { animation:sway 4.5s ease-in-out infinite; transform-origin:50% 100%; }
+  body.avatar #chara.speak img { animation-duration:1.8s; }
+  @keyframes sway { 0%,100% { transform:scale(1.05) rotate(-.7deg); } 50% { transform:scale(1.065) rotate(.8deg) translateY(-2px); } }
+  @media (max-width:600px) { body.avatar #chara { width:180px; height:180px; } }
   #bubble { flex:1; min-height:60px; }
   #cname { font-size:18px; font-weight:bold; color:var(--main); }
   #cstate { font-size:16px; color:#555; margin-top:4px; min-height:1.4em; }
@@ -69,6 +74,7 @@
     <img id="img-open" alt="">
     <img id="img-closed" alt="">
     <img id="img-talk" alt="">
+    <img id="img-round" alt="">
     <svg viewBox="0 0 100 100" aria-hidden="true">
       <circle cx="50" cy="50" r="46" fill="#ffe0bd" stroke="#1f3a5f" stroke-width="3"/>
       <path d="M12 38 Q50 0 88 38 Q70 22 50 24 Q30 22 12 38Z" fill="#2b2b2b"/>
@@ -121,7 +127,11 @@ const P = new URLSearchParams(location.search);
 const CFG = { api: P.get('api') || '', room: P.get('room') || '', k: P.get('k') || '' };
 
 // キャラクターの絵（3枚）。ファイルを chara/ に置けば自動で使う。無ければ仮の顔（SVG）
-const CHARA_IMG = { open: 'chara/eyes_open.png', closed: 'chara/eyes_closed.png', talk: 'chara/mouth_open.png' };
+// ?chara=<名前> を付けると chara_<名前>/ の絵を使う（例 ?chara=daigo）。付けなければこれまでどおり
+const CHARA = /^[a-z0-9]+$/.test(P.get('chara') || '') ? P.get('chara') : '';
+const CDIR = CHARA ? 'chara_' + CHARA + '/' : 'chara/';
+const CHARA_IMG = { open: CDIR + 'eyes_open.png', closed: CDIR + 'eyes_closed.png', talk: CDIR + 'mouth_open.png' };
+if (CHARA) { CHARA_IMG.round = CDIR + 'mouth_o.png'; document.body.classList.add('avatar'); document.getElementById('speakText').checked = true; }
 
 const T = {
   en: { title:'AI Concierge', talk:'🎤 Hold to talk', rec:'● Listening… release to send', ph:'Type your question', think:'Thinking', speaking:'Speaking…', note:'Audio is recorded only while you hold the button and is not saved. Questions and answers are kept as text.', mic:'Microphone not available. Please type instead.', err:'Sorry, something went wrong. Please try again, or contact the staff via the booking site message.', hello:'Hello! Ask me anything about your stay.', limit:'You have reached the number of questions for this session. For anything else, please contact the staff via the booking site message.', busy:'Too many questions right now. Please wait a few minutes, or contact the staff via the booking site message.', voice:'Voice' },
@@ -165,16 +175,17 @@ let charaState = 'idle';
 function setChara(s) {
   charaState = s;
   chara.classList.toggle('thinking', s === 'thinking');
+  chara.classList.toggle('speak', s === 'speaking');
   if (s !== 'speaking') setMouth(false);
   $('cstate').innerHTML = s === 'thinking' ? T[lang].think + ' <span class="dots"><span>.</span><span>.</span><span>.</span></span>' : s === 'speaking' ? T[lang].speaking : '';
   showImg();
 }
-let blinking = false, mouthOpen = false;
-function setMouth(o) { mouthOpen = o; chara.classList.toggle('talking', o); showImg(); }
+let blinking = false, mouthOpen = false, mouthShape = 'talk';
+function setMouth(o, shape) { mouthOpen = o; mouthShape = (shape && CHARA_IMG[shape]) ? shape : 'talk'; chara.classList.toggle('talking', o); showImg(); }
 function showImg() {
   if (!chara.classList.contains('img')) return;
-  const which = mouthOpen ? 'talk' : blinking ? 'closed' : 'open';
-  ['open','closed','talk'].forEach(n => $('img-' + n).classList.toggle('show', n === which));
+  const which = mouthOpen ? mouthShape : blinking ? 'closed' : 'open';
+  ['open','closed','talk','round'].forEach(n => $('img-' + n).classList.toggle('show', n === which));
 }
 (function blinkLoop() {
   setTimeout(() => {
@@ -184,12 +195,31 @@ function showImg() {
 })();
 // 絵が3枚とも読めたら絵に切り替える
 (function loadImgs() {
-  let ok = 0;
-  ['open','closed','talk'].forEach(n => { const im = $('img-' + n); im.onload = () => { if (++ok === 3) { chara.classList.add('img'); showImg(); } }; im.src = CHARA_IMG[n]; });
+  let ok = 0; const names = Object.keys(CHARA_IMG);
+  names.forEach(n => { const im = $('img-' + n); im.onload = () => { if (++ok === names.length) { chara.classList.add('img'); showImg(); } }; im.src = CHARA_IMG[n]; });
 })();
 // 口パク：AI の声は音量で、端末の声は一定の間隔で開け閉め
 let flapTimer = null;
 function startFlap() { stopFlap(); flapTimer = setInterval(() => setMouth(!mouthOpen), 140); }
+// 文の音（母音）から口の形の列を作る。a・e は大きく開く、u・o は丸く、i・ん・句読点は閉じる。漢字など読みの分からない字は開く→丸い で2拍
+function mouthSeq(text) {
+  const seq = []; // [文字の位置, 形]
+  const A = 'あかさたなはまやらわがざだばぱぁゃえけせてねへめれげぜでべぺぇ', O = 'うくすつぬふむゆるぐずづぶぷぅゅおこそとのほもよろをごぞどぼぽぉょ';
+  [...text].forEach((c, i) => {
+    const h = /[ァ-ヶ]/.test(c) ? String.fromCharCode(c.charCodeAt(0) - 0x60) : c.toLowerCase();
+    if (A.includes(h) || /[ae]/.test(h)) seq.push([i, 'talk']);
+    else if (O.includes(h) || /[ou]/.test(h)) seq.push([i, 'round']);
+    else if (/[、。，．！？!?,.\s]/.test(h)) seq.push([i, ''], [i, '']);
+    else if (/[\u3041-\u3096ーa-z]/.test(h)) seq.push([i, '']);
+    else seq.push([i, 'talk'], [i, 'round']);
+  });
+  return seq;
+}
+function startMouthSync(text) {
+  stopFlap(); const seq = mouthSeq(text); let k = 0;
+  flapTimer = setInterval(() => { const e = seq[k % seq.length]; k++; if (e) setMouth(!!e[1], e[1]); }, 125);
+  return ci => { const j = seq.findIndex(e => e[0] >= ci); if (j >= 0) k = j; }; // 端末が「いま読んでいる位置」を知らせたら合わせ直す
+}
 function stopFlap() { if (flapTimer) clearInterval(flapTimer); flapTimer = null; setMouth(false); }
 
 // ===== 無操作で最初の画面へ戻す・質問の数の上限 =====
@@ -293,8 +323,9 @@ function speakDevice(text, l) {
     u.lang = SPEECH_LANG[l] || SPEECH_LANG[lang];
     const vs = speechSynthesis.getVoices().filter(v => v.lang && v.lang.replace('_','-').startsWith(u.lang.slice(0,2)));
     const exact = vs.find(v => v.lang.replace('_','-') === u.lang); if (exact || vs[0]) u.voice = exact || vs[0];
-    let start = null;
-    u.onstart = () => { start = performance.now(); setChara('speaking'); startFlap(); };
+    let start = null, sync = null;
+    u.onstart = () => { start = performance.now(); setChara('speaking'); if (CHARA) sync = startMouthSync(text); else startFlap(); };
+    u.onboundary = e => { if (sync) sync(e.charIndex); };
     const done = () => { stopFlap(); res({ start: start || performance.now() }); };
     u.onend = done; u.onerror = done;
     speechSynthesis.cancel(); speechSynthesis.speak(u);
