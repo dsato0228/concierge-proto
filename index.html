@@ -27,7 +27,9 @@
   #chara.thinking svg .pupil { transform:translate(4px,-4px); }
   body.avatar #chara { width:300px; height:300px; border-radius:24px; overflow:hidden; background:#87b3c9; }
   body.avatar #chara img { animation:sway 4.5s ease-in-out infinite; transform-origin:50% 100%; }
-  body.avatar #chara.speak img { animation-duration:1.8s; }
+  body.avatar #chara.img img { display:block; opacity:0; transition:opacity .11s linear; }
+  body.avatar #chara.img img#img-open { opacity:1; transition:none; }
+  body.avatar #chara.img img.show { opacity:1; }
   @keyframes sway { 0%,100% { transform:scale(1.05) rotate(-.7deg); } 50% { transform:scale(1.065) rotate(.8deg) translateY(-2px); } }
   @media (max-width:600px) { body.avatar #chara { width:180px; height:180px; } }
   #bubble { flex:1; min-height:60px; }
@@ -153,7 +155,7 @@ function applyLang() {
   const t = T[lang];
   document.documentElement.lang = lang;
   $('title').textContent = t.title; talk.textContent = t.talk; $('q').placeholder = t.ph; $('note').textContent = t.note; $('voiceLabel').textContent = t.voice;
-  $('cname').textContent = CH.names[lang] || CH.names.ja;
+  $('cname').textContent = CHARA === 'daigo' ? 'AI DAIGO' : CH.names[lang] || CH.names.ja;
   document.querySelectorAll('.langs button').forEach(b => b.classList.toggle('on', b.dataset.l === lang));
 }
 document.querySelectorAll('.langs button').forEach(b => b.onclick = () => { lang = b.dataset.l; applyLang(); resetIdle(); });
@@ -322,6 +324,9 @@ function speakDevice(text, l) {
     const u = new SpeechSynthesisUtterance(text);
     u.lang = SPEECH_LANG[l] || SPEECH_LANG[lang];
     const vs = speechSynthesis.getVoices().filter(v => v.lang && v.lang.replace('_','-').startsWith(u.lang.slice(0,2)));
+    // 自然な声を優先（Edge の Natural → Google → 高音質版）。AI DAIGO は男性の声を先に選ぶ
+    const vscore = v => (/natural|online/i.test(v.name) ? 8 : /google/i.test(v.name) ? 4 : /premium|enhanced|拡張|プレミアム/i.test(v.name) ? 3 : 0) + (CHARA === 'daigo' && /keita|otoya|ichiro|hattori|injoon|andrew|guy|brian|yunjhe/i.test(v.name) ? 2 : 0);
+    vs.sort((a, b) => vscore(b) - vscore(a));
     const exact = vs.find(v => v.lang.replace('_','-') === u.lang); if (exact || vs[0]) u.voice = exact || vs[0];
     let start = null, sync = null;
     u.onstart = () => { start = performance.now(); setChara('speaking'); if (CHARA) sync = startMouthSync(text); else startFlap(); };
